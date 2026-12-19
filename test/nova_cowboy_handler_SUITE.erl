@@ -5,8 +5,16 @@
 
 -include_lib("common_test/include/ct.hrl").
 
--compile(export_all).
--compile(nowarn_export_all).
+-export([all/0,
+         init_per_suite/1,
+         end_per_suite/1,
+         regular_route_still_works/1,
+         plain_cowboy_handler/1,
+         loop_cowboy_handler/1,
+         handler_arguments/1,
+         streaming_handler/1,
+         method_restriction/1,
+         plugin_crash_skips_handler/1]).
 
 -define(PORT, 10080).
 
@@ -16,7 +24,8 @@ all() ->
      loop_cowboy_handler,
      handler_arguments,
      streaming_handler,
-     method_restriction].
+     method_restriction,
+     plugin_crash_skips_handler].
 
 init_per_suite(Config) ->
     application:load(nova),
@@ -32,8 +41,8 @@ end_per_suite(_Config) ->
     %% table (it belongs to the bootstrap listener for the life of the
     %% node), so a stale route here would otherwise leak into whichever
     %% suite boots nova next.
-    catch persistent_term:erase(nova_dispatch),
-    catch persistent_term:erase(nova_apps),
+    _ = persistent_term:erase(nova_dispatch),
+    _ = persistent_term:erase(nova_apps),
     ok.
 
 %% Sanity check - ordinary nova routes are unaffected.
@@ -67,6 +76,13 @@ streaming_handler(_Config) ->
 %% The methods-option restricts cowboy-routes just like regular routes.
 method_restriction(_Config) ->
     {405, _} = request(post, "/plain"),
+    ok.
+
+%% A crashing pre_request plugin answers with the 500 status page and the
+%% cowboy handler does not run.
+plugin_crash_skips_handler(_Config) ->
+    {500, Body} = request(get, "/crashing-plugin/plain"),
+    false = lists:prefix("plain-ok", Body),
     ok.
 
 %%%%%%%%%%%%%%%%%%%%%%%%

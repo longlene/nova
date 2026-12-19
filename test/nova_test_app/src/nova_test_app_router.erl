@@ -30,6 +30,8 @@ routes(_Environment) ->
                   {"/redirect", fun nova_test_app_controller:redirect/1, #{methods => [get]}},
                   {"/teapot", fun nova_test_app_controller:teapot/1, #{methods => [get]}},
                   {"/crash", fun nova_test_app_controller:crash/1, #{methods => [get]}},
+                  %% For nova_drain_SUITE: a request held in flight.
+                  {"/slow", fun nova_test_app_controller:slow/1, #{methods => [get]}},
                   {"/extra", fun nova_test_app_controller:extra/1,
                    #{methods => [get], extra_state => #{answer => 42}}},
                   {"/assets/[...]", "assets"},
@@ -39,6 +41,14 @@ routes(_Environment) ->
                   %% and an application may override them.
                   {404, fun nova_test_app_controller:not_found/1, #{}}
                  ]},
+
+     %% A group whose pre_request plugin answers like a controller.
+     #{prefix => "/forbidden",
+       plugins => [{pre_request, nova_test_app_plugin, #{}},
+                   {pre_request, nova_test_app_reject_plugin,
+                    #{answer => {json, 403, #{}, #{error => <<"forbidden">>}}}},
+                   {post_request, nova_test_app_plugin, #{}}],
+       routes => [{"/", fun nova_test_app_controller:index/1, #{methods => [get]}}]},
 
      %% A prefixed group behind a security callback.
      #{prefix => "/secure",

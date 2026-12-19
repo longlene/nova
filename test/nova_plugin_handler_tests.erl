@@ -1,8 +1,8 @@
 -module(nova_plugin_handler_tests).
 -include_lib("eunit/include/eunit.hrl").
 
--define(SETUP, fun() -> setup() end).
--define(CLEANUP, fun(S) -> cleanup(S) end).
+-define(SETUP, fun setup/0).
+-define(CLEANUP, fun cleanup/1).
 
 setup() ->
     Prev = nova_test_helper:setup_nova_env(),
@@ -12,6 +12,8 @@ setup() ->
     persistent_term:put(nova_plugins, []),
     persistent_term:put(nova_use_stacktrace, false),
     {ok, Pid} = nova_plugin_manager:start_link(),
+    {ok, HandlersPid} = nova_handlers:start_link(),
+    unlink(HandlersPid),
     meck:new(cowboy_req, [passthrough, no_link]),
     meck:expect(cowboy_req, reply, fun(Status, Req) ->
         Req#{resp_status_code => Status}
@@ -27,6 +29,7 @@ setup() ->
 
 cleanup({Prev, Pid}) ->
     gen_server:stop(Pid),
+    gen_server:stop(nova_handlers),
     meck:unload(cowboy_req),
     persistent_term:erase(nova_dispatch),
     persistent_term:erase(nova_plugins),
@@ -189,9 +192,10 @@ plugin_crash_test_() ->
             error(boom)
         end,
         Req = req([{pre_request, [plugin(P)]}]),
-        {ok, Req1, _Env1} = nova_plugin_handler:execute(Req, env()),
+        {ok, Req1, Env1} = nova_plugin_handler:execute(Req, env()),
         ?assertEqual(500, maps:get(resp_status_code, Req1)),
-        ?assert(is_map(maps:get(crash_info, Req1)))
+        ?assert(is_map(maps:get(crash_info, Req1))),
+        ?assertEqual(pre_request, maps:get(plugin_state, Env1))
     end}.
 
 %%====================================================================
@@ -325,4 +329,65 @@ stop_reply_default_status_test_() ->
         {stop, Req1} = nova_plugin_handler:execute(Req, env()),
         ?assertEqual(200, maps:get(resp_status_code, Req1)),
         ?assert(meck:called(cowboy_req, reply, [200, '_']))
+    end}.
+
+%%====================================================================
+%% Stop with a controller return -> answered by that return's handler
+%%====================================================================
+
+stop_json_test_() ->
+    {setup, ?SETUP, ?CLEANUP, fun() ->
+        P = fun(R, _Env, _Opts, _State) ->
+            {stop, {json, 422, #{}, #{errors => [bad]}}, R, #{}}
+        end,
+        Req = req([{pre_request, [plugin(P)]}]),
+        {stop, Req1} = nova_plugin_handler:execute(Req, env()),
+        ?assertEqual(422, maps:get(resp_status_code, Req1)),
+        ?assertEqual(#{<<"errors">> => [<<"bad">>]}, json:decode(iolist_to_binary(maps:get(resp_body, Req1)))),
+        ?assert(meck:called(cowboy_req, reply, [422, '_']))
+    end}.
+
+stop_status_test_() ->
+    {setup, ?SETUP, ?CLEANUP, fun() ->
+        P = fun(R, _Env, _Opts, _State) ->
+            {stop, {status, 401, #{<<"www-authenticate">> => <<"Bearer">>}, <<"no">>}, R, #{}}
+        end,
+        Req = req([{pre_request, [plugin(P)]}]),
+        {stop, Req1} = nova_plugin_handler:execute(Req, env()),
+        ?assertEqual(401, maps:get(resp_status_code, Req1)),
+        ?assertEqual(<<"no">>, maps:get(resp_body, Req1)),
+        ?assertEqual(<<"Bearer">>, maps:get(<<"www-authenticate">>, maps:get(resp_headers, Req1)))
+    end}.
+
+stop_redirect_test_() ->
+    {setup, ?SETUP, ?CLEANUP, fun() ->
+        P = fun(R, _Env, _Opts, _State) ->
+            {stop, {redirect, "/login"}, R, #{}}
+        end,
+        Req = req([{pre_request, [plugin(P)]}]),
+        {stop, Req1} = nova_plugin_handler:execute(Req, env()),
+        ?assertEqual(302, maps:get(resp_status_code, Req1)),
+        ?assertEqual(<<"/login">>, maps:get(<<"location">>, maps:get(resp_headers, Req1)))
+    end}.
+
+stop_custom_handler_test_() ->
+    {setup, ?SETUP, ?CLEANUP, fun() ->
+        nova_handlers:register_handler(teapot, fun(_Reply, _Callback, R) -> {ok, R#{resp_status_code => 418}} end),
+        _ = sys:get_state(nova_handlers),
+        P = fun(R, _Env, _Opts, _State) ->
+            {stop, {teapot}, R, #{}}
+        end,
+        Req = req([{pre_request, [plugin(P)]}]),
+        {stop, Req1} = nova_plugin_handler:execute(Req, env()),
+        ?assertEqual(418, maps:get(resp_status_code, Req1))
+    end}.
+
+stop_unknown_is_500_test_() ->
+    {setup, ?SETUP, ?CLEANUP, fun() ->
+        P = fun(R, _Env, _Opts, _State) ->
+            {stop, {no_such_handler, #{}}, R, #{}}
+        end,
+        Req = req([{pre_request, [plugin(P)]}]),
+        {stop, Req1} = nova_plugin_handler:execute(Req, env()),
+        ?assertEqual(500, maps:get(resp_status_code, Req1))
     end}.

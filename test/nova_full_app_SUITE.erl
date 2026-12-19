@@ -34,6 +34,7 @@
          secure_route_accepts_token/1,
          auth_data_reaches_controller/1,
          pre_and_post_request_plugins_run/1,
+         plugin_stop_with_json/1,
          custom_not_found/1,
          controller_crash_is_a_500/1,
          websocket_echo/1,
@@ -84,7 +85,8 @@ groups() ->
                              auth_data_reaches_controller
                             ]},
      {plugins, [], [
-                    pre_and_post_request_plugins_run
+                    pre_and_post_request_plugins_run,
+                    plugin_stop_with_json
                    ]},
      {errors, [parallel], [
                            custom_not_found,
@@ -126,8 +128,8 @@ end_per_suite(_Config) ->
     %% See the matching comment in nova_cowboy_handler_SUITE: the default
     %% nova_dispatch table outlives application:stop/1, so it must be
     %% cleared by hand to avoid leaking routes into the next suite.
-    catch persistent_term:erase(nova_dispatch),
-    catch persistent_term:erase(nova_apps),
+    _ = persistent_term:erase(nova_dispatch),
+    _ = persistent_term:erase(nova_apps),
     ok.
 
 %%====================================================================
@@ -251,6 +253,18 @@ pre_and_post_request_plugins_run(Config) ->
 
     ?assert(counters:get(Counters, 1) > PreBefore),
     ?assert(counters:get(Counters, 2) > PostBefore).
+
+plugin_stop_with_json(Config) ->
+    Counters = persistent_term:get(nova_test_app_plugin),
+    PreBefore = counters:get(Counters, 1),
+    PostBefore = counters:get(Counters, 2),
+
+    {403, Headers, Body} = get(Config, "/forbidden"),
+    ?assertEqual(#{<<"error">> => <<"forbidden">>}, json(Body)),
+    ?assertMatch("application/json" ++ _, proplists:get_value("content-type", Headers)),
+
+    ?assertEqual(PreBefore + 1, counters:get(Counters, 1)),
+    ?assertEqual(PostBefore, counters:get(Counters, 2)).
 
 %%====================================================================
 %% Errors

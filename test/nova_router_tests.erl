@@ -2,8 +2,8 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("../include/nova_router.hrl").
 
--define(SETUP, fun() -> setup() end).
--define(CLEANUP, fun(S) -> cleanup(S) end).
+-define(SETUP, fun setup/0).
+-define(CLEANUP, fun cleanup/1).
 
 setup() ->
     Prev = nova_test_helper:setup_nova_env(),
@@ -256,6 +256,15 @@ render_status_page_fallback_test_() ->
         ?assertEqual(nova, maps:get(app, Env1)),
         ?assertEqual(fun nova_error_controller:status_code/1, maps:get(callback, Env1)),
         ?assertEqual(false, maps:get(secure, Env1))
+    end}.
+
+render_status_page_drops_cowboy_handler_test_() ->
+    {setup, ?SETUP, ?CLEANUP, fun() ->
+        Req = nova_test_helper:mock_req(<<"GET">>, <<"/">>),
+        Env = #{cowboy_handler => some_handler, arguments => #{}},
+        {ok, _Req1, Env1} = nova_router:render_status_page('_', 404, #{}, Req, Env),
+        ?assertNot(maps:is_key(cowboy_handler, Env1)),
+        ?assertMatch(F when is_function(F), maps:get(callback, Env1))
     end}.
 
 render_status_page_2_test_() ->
