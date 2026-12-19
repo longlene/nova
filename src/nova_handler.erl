@@ -1,10 +1,12 @@
 -module(nova_handler).
+-moduledoc false.
 -behaviour(cowboy_middleware).
 
 %% Callbacks
 -export([
          execute/2,
-         terminate/3
+         terminate/3,
+         reply/1
         ]).
 
 -include_lib("kernel/include/logger.hrl").
@@ -157,13 +159,15 @@ call_handler(Callback, Req, RetObj, Env, IsFallbackController) ->
             end
     end.
 
+-spec reply(Req :: cowboy_req:req()) -> cowboy_req:req().
+reply(Req = #{resp_status_code := StatusCode}) ->
+    cowboy_req:reply(StatusCode, Req);
+reply(Req) ->
+    cowboy_req:reply(200, Req).
+
 -spec render_response(Req :: cowboy_req:req(), Env :: map()) -> {ok, Req :: cowboy_req:req(), State :: map()}.
-render_response(Req = #{resp_status_code := StatusCode}, Env) ->
-    Req0 = cowboy_req:reply(StatusCode, Req),
-    {ok, Req0, Env};
 render_response(Req, Env) ->
-    Req0 = cowboy_req:reply(200, Req),
-    {ok, Req0, Env}.
+    {ok, reply(Req), Env}.
 
 
 render_response(Req, Env, StatusCode) ->

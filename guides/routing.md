@@ -86,6 +86,27 @@ As you saw in the initial example in the [Basic components](#basic-components) s
 >
 > One needs to define `protocol => ws` in the options-map in order to enable websocket communications.
 
+### Native cowboy handlers ###
+
+```
+{Route :: list(), Handler :: atom(), Options :: map()}
+```
+
+By defining `protocol => cowboy` in the options-map, the handler module is invoked
+directly with `Handler:init/2` the same way cowboy itself would do it. This means that
+plain cowboy handlers, as well as handlers using cowboy's sub-protocols such as
+`cowboy_rest` and `cowboy_loop`, can be routed through nova without any wrapping -
+while still passing through nova's plugin- and security-handling.
+
+The arguments given to `Handler:init/2` can be set with the `arguments`-option
+(defaults to `#{}`), and the route can be restricted with the `methods`-option
+just like regular routes.
+
+Example:
+```erlang
+{"/my-rest-api", my_rest_handler, #{protocol => cowboy}},
+{"/long-poll", my_loop_handler, #{protocol => cowboy, arguments => #{timeout => 30000}}}
+```
 
 ### Static files
 
@@ -103,6 +124,38 @@ Example:
 {"/my/static/directory/[...]", "assets/a-local-dir", #{list_dir => true}},
 {"/with-index/[...]", "assets/another-dir", #{index_files => ["index.html"]}}
 ```
+
+### Status code routes
+
+A route whose first element is a status code instead of a path names the
+controller that answers with that status. Nova has its own `404` and `500`
+routes, and an application can replace them or add others:
+
+```erlang
+{404, fun error_controller:not_found/1, #{}},
+{405, fun error_controller:not_allowed/1, #{}}
+```
+
+Nova runs a status route when the router finds no route (`404`) or no route
+for the method (`405`), and when a `pre_request` plugin crashes (`500`):
+
+```erlang
+-module(error_controller).
+-export([not_found/1, not_allowed/1]).
+
+not_found(_Req) ->
+    {json, 404, #{}, #{error => <<"not_found">>}}.
+
+not_allowed(_Req) ->
+    {json, 405, #{}, #{error => <<"method_not_allowed">>}}.
+```
+
+A status route serves the whole application on its host, whatever the prefix
+of the group it is in.
+
+A controller that returns `{status, Status}`, a `pre_request` plugin that stops
+with it and a security callback that returns `false` do not run the status
+route; they answer with the bare status.
 
 ## How to create routes
 

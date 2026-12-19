@@ -1,4 +1,5 @@
 -module(nova_security_handler).
+-moduledoc false.
 -behaviour(cowboy_middleware).
 
 -export([
@@ -6,7 +7,6 @@
         ]).
 
 -include_lib("kernel/include/logger.hrl").
--include("../include/nova.hrl").
 
 execute(Req, Env = #{secure := false}) ->
     {ok, Req, Env};

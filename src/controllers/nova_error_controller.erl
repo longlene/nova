@@ -1,9 +1,15 @@
 -module(nova_error_controller).
+-moduledoc false.
 -export([
          not_found/1,
          server_error/1,
 	 status_code/1
         ]).
+
+-ifdef(TEST).
+-export([format_arity/1,
+         format_stacktrace/1]).
+-endif.
 
 
 status_code(Req) ->
@@ -122,6 +128,3 @@ format_arity(Arity, _) when is_function(Arity)->
 format_arity(Arity, _) ->
     Arity.
 
--ifdef(TEST).
--compile(export_all).
--endif.
